@@ -12,19 +12,47 @@
 dsh plugin --profile desktop add github:iceloX/dsh-docs-to-skill
 ```
 
-重启 DSH 后，对 AI 说「把这个文档站做成 skill：<文档地址>」，它会调用
-`docs_to_skill` 工具生成 skill 文件夹；再把生成的文件夹放进 DSH 技能目录，
-在 设置 → 技能 里启用。
+重启 DSH 后，对 AI 说「把这个文档站做成 skill：<文档地址>」。三阶段流程：
+
+1. **先看目录树**：AI 先调用 `docs_plan` 访问文档站，生成目录树（各版块、
+   页面标题、页数）给你确认，这一步不写任何文件。
+2. **确认范围**：你说保留哪些版块、去掉哪些（如「faq 和 changelog 不要」）。
+3. **拉取生成**：AI 再调用 `docs_to_skill`，带上确认后的页面清单
+   （`include`）或要去掉的版块（`exclude_sections`），只拉确认范围内的
+   页面生成 skill 文件夹。
+
+再把生成的文件夹放进 DSH 技能目录，在 设置 → 技能 里启用。
+
+## 面板页面（不用对 AI 说话）
+
+重启 DSH 后，左侧栏会出现「文档转 Skill」入口，点开是完整页面：
+
+1. 顶部输入文档站地址（如 `https://example.com/docs/`），点「生成目录树」。
+2. 左侧出现目录树：按版块分组、带页数，勾选要保留的页面
+   （版块前的勾选框可整版块全选/取消，半选状态有标记）。
+3. 点任意页面名，右侧预览该页正文（标题、表格、代码块渲染显示），
+   确认内容对不对再勾。
+4. 底部看「已选 x/y 页」，填 Skill 名和输出目录（可留空用默认），
+   点「生成 Skill」，进度条走完即生成到输出目录。
+
+生成后把文件夹放进 DSH 技能目录，在 设置 → 技能 里启用。
+面板与 AI 工具走同一套三阶段逻辑，任选其一即可。
 
 ## 不装插件也能用（CLI）
 
 ```bash
 git clone https://github.com/iceloX/dsh-docs-to-skill.git
 cd dsh-docs-to-skill
-node bin/cli.js https://example.com/docs/ --out ./skills --name example-docs --max 200
+
+# 第 1 步：只打印目录树，确认范围，不生成
+node bin/cli.js https://example.com/docs/ --plan
+
+# 第 2+3 步：去掉不要的版块，拉取并生成
+node bin/cli.js https://example.com/docs/ --exclude faq,changelog --out ./skills --name example-docs --max 200
 ```
 
-参数：`--out` 输出目录，`--name` skill 名，`--max` 最多爬几页，
+参数：`--plan` 只打印目录树；`--exclude 版块1,版块2` 去掉整个版块；
+`--out` 输出目录，`--name` skill 名，`--max` 最多爬几页，
 `--prefix /docs/` 限定路径前缀（默认取入口地址所在目录）。
 
 内网文档示例（地址换成你自己的）：
@@ -61,3 +89,10 @@ DSH 工具，改为「一个 skill + references 分页」结构。未使用原�
 - 5 并发抓取、内容去重、空页跳过
 - SKILL.md 带覆盖报告：各版块页数、跳过 URL、重复数，方便核对爬全没有
 - iframe demo 页链接附在对应 reference 末尾
+
+## 0.3.0
+
+- 三阶段流程：先 `docs_plan` 生成文档目录树给用户确认，再按确认范围
+  （`include` 页面清单 / `exclude_sections` 去掉版块）拉取生成 SKILL
+- CLI 新增 `--plan`（只看目录树）和 `--exclude 版块1,版块2`
+- 不传 include/exclude 时行为与 0.2.x 一致（全量爬取）
