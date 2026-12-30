@@ -1,0 +1,57 @@
+{
+  "author": "iceloX",
+  "bin": {
+    "dsh-docs-to-skill": "bin/cli.js"
+  },
+  "bugs": {
+    "url": "https://github.com/iceloX/dsh-docs-to-skill/issues"
+  },
+  "description": "DeepSeek Harness plugin: crawl a documentation site and generate an Agent Skill (SKILL.md index + references/*.md). Zero dependencies.",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "manifestVersion": 1
+  },
+  "engines": {
+    "dsh": ">=0.4.0-alpha.1",
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./core": "./lib/core.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "bin",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "homepage": "https://github.com/iceloX/dsh-docs-to-skill#readme",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "agent-skills",
+    "docs",
+    "crawler"
+  ],
+  "license": "MIT",
+  "main": "lib/index.js",
+  "name": "dsh-docs-to-skill",
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iceloX/dsh-docs-to-skill.git"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "type": "module",
+  "version": "0.2.1"
+}

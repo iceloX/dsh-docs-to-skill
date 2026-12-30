@@ -1,0 +1,6 @@
+dsh-docs-to-skill is a reimplementation inspired by
+AmanSikarwar/agent-skills-generator (https://github.com/AmanSikarwar/agent-skills-generator),
+Copyright (c) 2026 Aman Sikarwar, MIT License.
+No source code from that project is included; the crawler/converter here is
+original Node.js code. The original project's MIT terms are reproduced in
+LICENSE alongside this project's own copyright.
