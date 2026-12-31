@@ -5,7 +5,7 @@
 `SKILL.md` 只做索引，`references/` 下每页一个文件，AI 按需读单页，不全量加载。
 
 零依赖，Node >= 22。内网文档站也能爬（在能访问内网的机器上跑）。
-支持 amWiki 类手册站：入口 `index.html` 只是壳时，会自动展开 `#file=` 路由、
+支持 amWiki 类手册站：入口 `index.html` 只是壳时，会自动展开 `?file=` / `#file=` 路由、
 读取 `$navigation.md`，直接抓取各章节 `.md` 原文生成目录树。
 
 ## 安装（DSH）
@@ -101,6 +101,13 @@ DSH 工具，改为「一个 skill + references 分页」结构。未使用原�
   （`include` 页面清单 / `exclude_sections` 去掉版块）拉取生成 SKILL
 - CLI 新增 `--plan`（只看目录树）和 `--exclude 版块1,版块2`
 - 不传 include/exclude 时行为与 0.2.x 一致（全量爬取）
+
+## 0.4.2
+
+- 支持 amWiki 标准入口形态 `index.html?file=000-Index/001-todo`：
+  `file` 值是 `library/` 下相对路径（不带 `.md`），入口先归一化回同目录
+  `index.html` 壳，再优先读 `library/$navigation.md` 建目录树；
+  页面内 `?file=` 链接同样展开为真实 `.md` 文件并去重
 
 ## 0.4.1
 

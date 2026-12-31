@@ -223,3 +223,66 @@ test("docsToSkill generates from confirmed .md chapters without the shell", asyn
   const start = await readFile(path.join(r.skillDir, "references", "guide-start.md"), "utf8");
   assert.match(start, /^# Getting Started/);
 });
+
+// amWiki canonical entry form: index.html?file=000-Index/001-todo, where the
+// file value is the path under library/ without .md. The shell has no
+// chapter links; the tree comes from library/$navigation.md.
+const QUERY_HANDBOOK = {
+  "https://example.com/handbook/index.html":
+    `<html><head><title>Example Handbook</title></head><body><div id="app"></div>
+     <script src="amWiki.js"></script></body></html>`,
+  "https://example.com/handbook/library/$navigation.md": [
+    "# Example Handbook",
+    "- [Todo](?file=000-Index/001-todo)",
+    "- [Start](?file=guide/start)",
+    "- [Install](index.html?file=guide/install)",
+  ].join("\n"),
+  "https://example.com/handbook/library/000-Index/001-todo.md":
+    "# Todo List\n\nFirst chapter.\n",
+  "https://example.com/handbook/library/guide/start.md":
+    "# Getting Started\n\nNext: [Install](?file=guide/install) and [Todo](?file=000-Index/001-todo).\n",
+  "https://example.com/handbook/library/guide/install.md":
+    "# Installation\n\nRun the installer.\n",
+};
+const queryHandbookFetch = (seen) => async (url, init) => {
+  seen?.push({ url, cookie: init?.headers?.cookie });
+  const body = QUERY_HANDBOOK[url];
+  return {
+    ok: Boolean(body), status: body ? 200 : 404,
+    headers: { get: () => url.endsWith(".md") ? "text/markdown" : "text/html" },
+    text: async () => body || "",
+  };
+};
+
+test("planDocs recognizes ?file= entry, builds tree from $navigation.md", async () => {
+  const seen = [];
+  const plan = await planDocs({
+    url: "https://example.com/handbook/index.html?file=000-Index/001-todo",
+    fetchImpl: queryHandbookFetch(seen),
+    cookie: "session=abc123",
+  });
+  assert.equal(plan.total, 3);
+  assert.deepEqual(plan.pages.map((p) => p.title).sort(),
+    ["Install", "Start", "Todo"]);
+  assert.ok(plan.pages.every((p) => p.url.endsWith(".md") && p.kind === "markdown"));
+  assert.deepEqual(plan.sections, { "000-Index": 1, guide: 2 });
+  // Seed normalized to the plain shell; navigation read before chapters,
+  // cookie on every request.
+  assert.equal(seen[0].url, "https://example.com/handbook/index.html");
+  assert.equal(seen[1].url, "https://example.com/handbook/library/$navigation.md");
+  assert.ok(seen.every((s) => s.cookie === "session=abc123"));
+});
+
+test("previewPage expands ?file= routes to the library .md chapter", async () => {
+  const seen = [];
+  const routed = await previewPage({
+    url: "https://example.com/handbook/index.html?file=000-Index/001-todo",
+    fetchImpl: queryHandbookFetch(seen),
+    cookie: "session=abc123",
+  });
+  assert.equal(routed.url,
+    "https://example.com/handbook/library/000-Index/001-todo.md");
+  assert.equal(routed.title, "Todo List");
+  assert.match(routed.markdown, /^# Todo List/);
+  assert.ok(seen.every((s) => s.cookie === "session=abc123"));
+});
