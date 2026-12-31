@@ -136,3 +136,14 @@ test("previewPage returns title + markdown without writing", async () => {
   assert.equal(page.title, "Button");
   assert.match(page.markdown, /A button\./);
 });
+
+test("raw HTML anchors and imgs in chapters become markdown links/images", async () => {
+  const { markdownToHtml } = (await loadClient()).__test;
+  const md = "7.x：交互数据：<a href='http://10.0.0.1/handbook/index.html?file=guide/x'>工程指南-四</a>\n\n<img src='pic.png'>";
+  const html = markdownToHtml(md, { baseUrl: "http://10.0.0.1/handbook/library/guide/a.md", cookie: "SID=x" });
+  assert.match(html, /<a href="http:\/\/10\.0\.0\.1\/handbook\/index\.html\?file=guide\/x" target="_blank" rel="noreferrer">工程指南-四<\/a>/);
+  assert.match(html, /<img src="api\/docs-to-skill\/asset\?url=/);
+  assert.doesNotMatch(html, /&lt;a /);
+  // Escaping still applies to normal text (no HTML injection via the attr).
+  assert.match(markdownToHtml("<a href='x'><script>alert(1)</script></a>"), /&lt;script&gt;/);
+});
