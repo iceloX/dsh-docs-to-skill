@@ -15,6 +15,7 @@ async function loadClient() {
     useEffect: () => {},
     useRef: () => ({ current: null }),
     useState: (init) => [typeof init === "function" ? init() : init, () => {}],
+    Component: class {},
   };
   new Function("window", source)(window);
   assert.equal(registration.id, "dsh-docs-to-skill");
