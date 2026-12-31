@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { docsToSkill, htmlToMarkdown, planDocs } from "../lib/core.js";
+import { defaultSkillsDir, docsToSkill, htmlToMarkdown, parseHeaders, planDocs, previewPage, testLogin } from "../lib/core.js";
 
 const PAGES = {
   "https://example.com/docs/": `<html><head><title>Docs</title></head><body>
@@ -183,7 +183,6 @@ test("planDocs finds chapters via $navigation.md when the shell has no links", a
     ["API Reference", "Install", "Start"]);
 });
 
-import { previewPage } from "../lib/core.js";
 test("previewPage returns raw markdown for .md and #file= URLs, with cookie", async () => {
   const headers = [];
   const fetchImpl = handbookFetch(headers);
@@ -285,4 +284,100 @@ test("previewPage expands ?file= routes to the library .md chapter", async () =>
   assert.equal(routed.title, "Todo List");
   assert.match(routed.markdown, /^# Todo List/);
   assert.ok(seen.every((s) => s.cookie === "session=abc123"));
+});
+
+test("parseHeaders accepts a bare cookie value or one 'Header: value' per line", () => {
+  assert.deepEqual(parseHeaders(""), {});
+  assert.deepEqual(parseHeaders("JSESSIONID=abc; token=xyz"), { cookie: "JSESSIONID=abc; token=xyz" });
+  assert.deepEqual(
+    parseHeaders("Cookie: a=1; b=2\nAuthorization: Bearer t\nX-Custom: v"),
+    { cookie: "a=1; b=2", authorization: "Bearer t", "x-custom": "v" },
+  );
+});
+
+test("a 200 page that only redirects to login is reported as login required", async () => {
+  const loginWall = async () => ({
+    ok: true, status: 200,
+    headers: { get: () => "text/html" },
+    text: async () => '<script>parent.location.href="/register/login.html?visit=";</script>',
+  });
+  await assert.rejects(
+    previewPage({ url: "https://example.com/handbook/index.html", fetchImpl: loginWall }),
+    /login required/,
+  );
+});
+
+test("login-wall error carries code and the resolved login page URL", async () => {
+  const loginWall = async () => ({
+    ok: true, status: 200,
+    headers: { get: () => "text/html" },
+    text: async () => '<script>parent.location.href="/register/login.html?visit=";</script>',
+  });
+  await assert.rejects(
+    previewPage({ url: "https://example.com/handbook/index.html", fetchImpl: loginWall }),
+    (e) => e.code === "LOGIN_REQUIRED" && e.loginUrl === "https://example.com/register/login.html?visit=",
+  );
+  // A login <form> page is detected too, and 401/403 are labelled as login.
+  const formWall = async () => ({
+    ok: true, status: 200, headers: { get: () => "text/html" },
+    text: async () => "<html><body><form action='/login'><input type='password' name='pw'></form></body></html>",
+  });
+  await assert.rejects(previewPage({ url: "https://example.com/docs/", fetchImpl: formWall }), /login required/);
+  const unauthorized = async () => ({ ok: false, status: 401, headers: { get: () => "" }, text: async () => "" });
+  await assert.rejects(previewPage({ url: "https://example.com/docs/", fetchImpl: unauthorized }), /HTTP 401/);
+});
+
+test("planDocs reports the login wall for the seed instead of a generic no-pages error", async () => {
+  const wall = async () => ({
+    ok: true, status: 200, headers: { get: () => "text/html" },
+    text: async () => '<script>parent.location.href="/register/login.html";</script>',
+  });
+  await assert.rejects(
+    planDocs({ url: "https://example.com/handbook/index.html", fetchImpl: wall }),
+    (e) => e.code === "LOGIN_REQUIRED" && e.loginUrl === "https://example.com/register/login.html",
+  );
+});
+
+test("testLogin tells an accessible page from a login wall", async () => {
+  const ok = await testLogin({
+    url: "https://example.com/handbook/index.html", headers: "Cookie: SID=x",
+    fetchImpl: async () => ({ ok: true, status: 200, headers: { get: () => "text/html" }, text: async () => "<h1>Handbook</h1><p>x</p>" }),
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.title, "Handbook");
+  const walled = await testLogin({
+    url: "https://example.com/handbook/index.html",
+    fetchImpl: async () => ({ ok: true, status: 200, headers: { get: () => "text/html" }, text: async () => '<script>location.href="/register/login.html";</script>' }),
+  });
+  assert.equal(walled.ok, false);
+  assert.equal(walled.loginUrl, "https://example.com/register/login.html");
+  const broken = await testLogin({ url: "https://example.com/docs/", fetchImpl: async () => { throw new Error("ECONNREFUSED"); } });
+  assert.equal(broken.ok, false);
+  assert.match(broken.error, /ECONNREFUSED/);
+});
+
+test("headers are forwarded to every fetch so authenticated sites can be crawled", async () => {
+  const seen = [];
+  const authFetch = async (url, init) => {
+    seen.push(init?.headers?.cookie);
+    return {
+      ok: true, status: 200,
+      headers: { get: () => "text/html" },
+      text: async () => `<html><body><main><h1>Page</h1><p>Body.</p></main></body></html>`,
+    };
+  };
+  await previewPage({ url: "https://example.com/handbook/index.html", fetchImpl: authFetch, headers: "Cookie: SID=secret" });
+  assert.deepEqual(seen, ["SID=secret"]);
+});
+
+test("defaultSkillsDir honors DSH_HOME, defaulting under .dsh/skills", () => {
+  const prev = process.env.DSH_HOME;
+  try {
+    process.env.DSH_HOME = path.join(tmpdir(), "dsh-home-test");
+    assert.equal(defaultSkillsDir(), path.join(tmpdir(), "dsh-home-test", "skills"));
+    delete process.env.DSH_HOME;
+    assert.match(defaultSkillsDir(), /\.dsh[\\/]skills$/);
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prev;
+  }
 });
