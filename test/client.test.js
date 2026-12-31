@@ -85,6 +85,24 @@ test("markdown preview renders heading/table/code and escapes HTML", async () =>
   assert.match(html, /<li>one<\/li>/);
 });
 
+test("markdown images resolve relative paths through the asset proxy", async () => {
+  const { markdownToHtml } = (await loadClient()).__test;
+  const opts = { baseUrl: "http://10.0.0.1/pdt/library/guide/start.md", cookie: "SID=x" };
+  const html = markdownToHtml(
+    "![流程图](image-20230313140003796.png)\n\n![绝对](http://10.0.0.1/pic.png)", opts);
+  // Relative targets resolve against the chapter URL and load via /asset.
+  const m = html.match(/<img src="([^"]+)" alt="流程图"/);
+  assert.ok(m, html);
+  const proxied = m[1];
+  assert.ok(proxied.includes("api/docs-to-skill/asset?url="), proxied);
+  assert.ok(proxied.includes("http%3A%2F%2F10.0.0.1%2Fpdt%2Flibrary%2Fguide%2Fimage-20230313140003796.png"), proxied);
+  assert.ok(proxied.includes("cookie=SID%3Dx"), proxied);
+  assert.match(html, /alt="绝对"/);
+  // Without a baseUrl (unit use) images stay as bracketed text.
+  const plain = markdownToHtml("![图](a.png)");
+  assert.doesNotMatch(plain, /<img /);
+});
+
 test("panel state round-trips through sessionStorage serialization", async () => {
   const { serializePanel, deserializePanel } = (await loadClient()).__test;
   const state = {

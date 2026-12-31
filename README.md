@@ -177,3 +177,11 @@ DSH 工具，改为「一个 skill + references 分页」结构。未使用原�
   401/403 标注为登录问题；`planDocs` 对 seed 命中登录墙返回结构化 `LOGIN_REQUIRED`
   和 `loginUrl`
 - 新增 `POST /api/docs-to-skill/test-login`、`POST /api/docs-to-skill/open-login` 接口
+
+## 0.4.8
+
+- 预览显示章节图片：`![图](xxx.png)` 相对路径按所在 `.md` 位置解析，经
+  `GET /api/docs-to-skill/asset` 代理并附带 Cookie 加载（面板 img 请求没有
+  内网会话，必须由 host 代取）；无 baseUrl 时图片保持链接文本
+- 修复「在浏览器中打开登录页」在 Windows 上打开了资源管理器的问题：
+  改用 `cmd /c start`（explorer.exe 对 URL 行为不可靠）
