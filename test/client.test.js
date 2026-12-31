@@ -85,28 +85,6 @@ test("markdown preview renders heading/table/code and escapes HTML", async () =>
   assert.match(html, /<li>one<\/li>/);
 });
 
-test("panel state round-trips through sessionStorage serialization", async () => {
-  const { serializePanel, deserializePanel } = (await loadClient()).__test;
-  const state = {
-    url: "https://example.com/docs/", skillName: "example", outputDir: "",
-    selected: new Set(["https://example.com/docs/a/", "https://example.com/docs/b/"]),
-    plan: { total: 2, pages: [{ url: "https://example.com/docs/a/" }] },
-    job: { id: "1", done: 2, total: 2, finished: true, result: { pages: 2 } },
-    preview: null, activeUrl: "", message: "done", error: "",
-  };
-  const restored = deserializePanel(serializePanel(state));
-  assert.equal(restored.url, state.url);
-  assert.equal(restored.skillName, "example");
-  assert.ok(restored.selected instanceof Set);
-  assert.deepEqual([...restored.selected], [...state.selected]);
-  assert.equal(restored.plan.total, 2);
-  assert.equal(restored.job.finished, true);
-  // Garbage / missing input must not throw; the panel just starts empty.
-  assert.equal(deserializePanel(null), null);
-  assert.equal(deserializePanel("not json"), null);
-  assert.equal(deserializePanel('"str"'), null);
-});
-
 test("previewPage returns title + markdown without writing", async () => {
   const fetchImpl = async () => ({
     ok: true, status: 200,

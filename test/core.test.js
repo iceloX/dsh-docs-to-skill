@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { defaultSkillsDir, docsToSkill, htmlToMarkdown, parseHeaders, planDocs, previewPage, testLogin } from "../lib/core.js";
+import { docsToSkill, htmlToMarkdown, planDocs } from "../lib/core.js";
 
 const PAGES = {
   "https://example.com/docs/": `<html><head><title>Docs</title></head><body>
@@ -109,98 +109,117 @@ test("docsToSkill include pulls only confirmed pages, no link expansion", async 
   assert.equal(refs.length, 2);
 });
 
-test("parseHeaders accepts a bare cookie value or one 'Header: value' per line", () => {
-  assert.deepEqual(parseHeaders(""), {});
-  assert.deepEqual(parseHeaders("JSESSIONID=abc; token=xyz"), { cookie: "JSESSIONID=abc; token=xyz" });
-  assert.deepEqual(
-    parseHeaders("Cookie: a=1; b=2\nAuthorization: Bearer t\nX-Custom: v"),
-    { cookie: "a=1; b=2", authorization: "Bearer t", "x-custom": "v" },
-  );
+// amWiki-style handbook: index.html is an SPA shell (one shared site title),
+// chapters are .md files reached via #file= routes, direct .md links, and a
+// $navigation.md the shell loads with JS.
+const HANDBOOK = {
+  "https://example.com/handbook/index.html": `<html><head><title>Example Handbook</title></head><body>
+    <nav><a href="index.html#file=guide/start">Start</a>
+    <a href="#file=guide/install">Install</a>
+    <a href="index.html#file=guide/start">Start again</a>
+    <a href="library/api/reference.md">API Reference</a></nav>
+    <main><h1>Example Handbook</h1></main></body></html>`,
+  "https://example.com/handbook/library/guide/start.md":
+    "# Getting Started\n\nWelcome. Next: [Install](install.md).\n",
+  "https://example.com/handbook/library/guide/install.md":
+    "# Installation\n\nRun the installer.\n",
+  "https://example.com/handbook/library/api/reference.md":
+    "# API Reference\n\n| Name | Type |\n| --- | --- |\n| id | string |\n",
+};
+const handbookFetch = (seenHeaders) => async (url, init) => {
+  seenHeaders?.push(init?.headers || {});
+  const body = HANDBOOK[url];
+  return {
+    ok: Boolean(body), status: body ? 200 : 404,
+    headers: { get: () => url.endsWith(".md") ? "text/markdown" : "text/html" },
+    text: async () => body || "",
+  };
+};
+
+test("planDocs expands amWiki #file= routes to .md chapters, titles distinct", async () => {
+  const headers = [];
+  const plan = await planDocs({
+    url: "https://example.com/handbook/index.html",
+    fetchImpl: handbookFetch(headers),
+    cookie: "session=abc123",
+  });
+  // Shell itself is not a page; duplicate #file= links collapse.
+  assert.equal(plan.total, 3);
+  assert.deepEqual(plan.pages.map((p) => p.title).sort(),
+    ["API Reference", "Install", "Start"]);
+  assert.equal(new Set(plan.pages.map((p) => p.title)).size, 3);
+  assert.ok(plan.pages.every((p) => p.url.endsWith(".md") && p.kind === "markdown"));
+  assert.deepEqual(plan.sections, { guide: 2, api: 1 });
+  assert.match(plan.tree, /guide\/ \(2 pages\)/);
+  // Cookie reaches every fetch (shell, navigation probe, chapters).
+  assert.ok(headers.length >= 3);
+  assert.ok(headers.every((h) => h.cookie === "session=abc123"));
 });
 
-test("a 200 page that only redirects to login is reported as login required", async () => {
-  const loginWall = async () => ({
-    ok: true, status: 200,
-    headers: { get: () => "text/html" },
-    text: async () => '<script>parent.location.href="/x/register/login.html?visit=";</script>',
-  });
-  await assert.rejects(
-    previewPage({ url: "http://10.0.0.1/handbook/index.html", fetchImpl: loginWall }),
-    /login required/,
-  );
-});
-
-test("login-wall error carries code and the resolved login page URL", async () => {
-  const loginWall = async () => ({
-    ok: true, status: 200,
-    headers: { get: () => "text/html" },
-    text: async () => '<script>parent.location.href="/pdt/register/login.html?visit=";</script>',
-  });
-  await assert.rejects(
-    previewPage({ url: "http://10.0.0.1/pdt/handbook/index.html", fetchImpl: loginWall }),
-    (e) => e.code === "LOGIN_REQUIRED" && e.loginUrl === "http://10.0.0.1/pdt/register/login.html?visit=",
-  );
-  // A login <form> page is detected too, and 401/403 are labelled as login.
-  const formWall = async () => ({
-    ok: true, status: 200, headers: { get: () => "text/html" },
-    text: async () => "<html><body><form action='/login'><input type='password' name='pw'></form></body></html>",
-  });
-  await assert.rejects(previewPage({ url: "http://10.0.0.1/pdt/", fetchImpl: formWall }), /login required/);
-  const unauthorized = async () => ({ ok: false, status: 401, headers: { get: () => "" }, text: async () => "" });
-  await assert.rejects(previewPage({ url: "http://10.0.0.1/pdt/", fetchImpl: unauthorized }), /HTTP 401/);
-});
-
-test("planDocs reports the login wall for the seed instead of a generic no-pages error", async () => {
-  const wall = async () => ({
-    ok: true, status: 200, headers: { get: () => "text/html" },
-    text: async () => '<script>parent.location.href="/pdt/register/login.html";</script>',
-  });
-  await assert.rejects(
-    planDocs({ url: "http://10.0.0.1/pdt/handbook/index.html", fetchImpl: wall }),
-    (e) => e.code === "LOGIN_REQUIRED" && e.loginUrl === "http://10.0.0.1/pdt/register/login.html",
-  );
-});
-
-test("testLogin tells an accessible page from a login wall", async () => {
-  const ok = await testLogin({
-    url: "http://10.0.0.1/pdt/handbook/index.html", headers: "Cookie: SID=x",
-    fetchImpl: async () => ({ ok: true, status: 200, headers: { get: () => "text/html" }, text: async () => "<h1>Handbook</h1><p>x</p>" }),
-  });
-  assert.equal(ok.ok, true);
-  assert.equal(ok.title, "Handbook");
-  const walled = await testLogin({
-    url: "http://10.0.0.1/pdt/handbook/index.html",
-    fetchImpl: async () => ({ ok: true, status: 200, headers: { get: () => "text/html" }, text: async () => '<script>location.href="/pdt/register/login.html";</script>' }),
-  });
-  assert.equal(walled.ok, false);
-  assert.equal(walled.loginUrl, "http://10.0.0.1/pdt/register/login.html");
-  const broken = await testLogin({ url: "http://10.0.0.1/pdt/", fetchImpl: async () => { throw new Error("ECONNREFUSED"); } });
-  assert.equal(broken.ok, false);
-  assert.match(broken.error, /ECONNREFUSED/);
-});
-
-test("headers are forwarded to every fetch so authenticated sites can be crawled", async () => {
-  const seen = [];
-  const authFetch = async (url, init) => {
-    seen.push(init?.headers?.cookie);
+test("planDocs finds chapters via $navigation.md when the shell has no links", async () => {
+  const pages = {
+    ...HANDBOOK,
+    "https://example.com/handbook/index.html":
+      `<html><head><title>Example Handbook</title></head><body><div id="app"></div>
+       <script src="amWiki.js"></script></body></html>`,
+    "https://example.com/handbook/library/$navigation.md": [
+      "# Example Handbook",
+      "- [Start](?file=guide/start)",
+      "- [Install](?file=guide/install)",
+      "- [API Reference](?file=api/reference)",
+    ].join("\n"),
+  };
+  const fetchImpl = async (url) => {
+    const body = pages[url];
     return {
-      ok: true, status: 200,
-      headers: { get: () => "text/html" },
-      text: async () => `<html><body><main><h1>Page</h1><p>Body.</p></main></body></html>`,
+      ok: Boolean(body), status: body ? 200 : 404,
+      headers: { get: () => url.endsWith(".md") ? "text/markdown" : "text/html" },
+      text: async () => body || "",
     };
   };
-  await previewPage({ url: "http://10.0.0.1/handbook/index.html", fetchImpl: authFetch, headers: "Cookie: SID=secret" });
-  assert.deepEqual(seen, ["SID=secret"]);
+  const plan = await planDocs({ url: "https://example.com/handbook/index.html", fetchImpl });
+  assert.equal(plan.total, 3);
+  assert.deepEqual(plan.pages.map((p) => p.title).sort(),
+    ["API Reference", "Install", "Start"]);
 });
 
-test("defaultSkillsDir honors DSH_HOME, defaulting under .dsh/skills", () => {
-  const prev = process.env.DSH_HOME;
-  try {
-    process.env.DSH_HOME = path.join(tmpdir(), "dsh-home-test");
-    assert.equal(defaultSkillsDir(), path.join(tmpdir(), "dsh-home-test", "skills"));
-    delete process.env.DSH_HOME;
-    assert.match(defaultSkillsDir(), /\.dsh[\\/]skills$/);
-  } finally {
-    if (prev === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prev;
-  }
+import { previewPage } from "../lib/core.js";
+test("previewPage returns raw markdown for .md and #file= URLs, with cookie", async () => {
+  const headers = [];
+  const fetchImpl = handbookFetch(headers);
+  const direct = await previewPage({
+    url: "https://example.com/handbook/library/guide/start.md",
+    fetchImpl, cookie: "Cookie: session=abc123",
+  });
+  assert.equal(direct.title, "Getting Started");
+  assert.match(direct.markdown, /^# Getting Started/);
+  const routed = await previewPage({
+    url: "https://example.com/handbook/index.html#file=guide/install",
+    fetchImpl, cookie: "session=abc123",
+  });
+  assert.equal(routed.url, "https://example.com/handbook/library/guide/install.md");
+  assert.equal(routed.title, "Installation");
+  assert.ok(headers.every((h) => h.cookie === "session=abc123"));
+});
+
+test("docsToSkill generates from confirmed .md chapters without the shell", async () => {
+  const out = await mkdtemp(path.join(tmpdir(), "d2s-"));
+  const plan = await planDocs({
+    url: "https://example.com/handbook/index.html",
+    fetchImpl: handbookFetch(),
+  });
+  const r = await docsToSkill({
+    url: "https://example.com/handbook/index.html",
+    outputDir: out, skillName: "example-handbook",
+    fetchImpl: handbookFetch(),
+    include: plan.pages.map((p) => p.url),
+    cookie: "session=abc123",
+  });
+  assert.equal(r.pages.length, 3);
+  const refs = await readdir(path.join(r.skillDir, "references"));
+  assert.equal(refs.length, 3);
+  const skill = await readFile(path.join(r.skillDir, "SKILL.md"), "utf8");
+  assert.doesNotMatch(skill, /Example Handbook \(/);
+  const start = await readFile(path.join(r.skillDir, "references", "guide-start.md"), "utf8");
+  assert.match(start, /^# Getting Started/);
 });

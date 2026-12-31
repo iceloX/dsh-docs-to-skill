@@ -5,6 +5,8 @@
 `SKILL.md` 只做索引，`references/` 下每页一个文件，AI 按需读单页，不全量加载。
 
 零依赖，Node >= 22。内网文档站也能爬（在能访问内网的机器上跑）。
+支持 amWiki 类手册站：入口 `index.html` 只是壳时，会自动展开 `#file=` 路由、
+读取 `$navigation.md`，直接抓取各章节 `.md` 原文生成目录树。
 
 ## 安装（DSH）
 
@@ -21,8 +23,7 @@ dsh plugin --profile desktop add github:iceloX/dsh-docs-to-skill
    （`include`）或要去掉的版块（`exclude_sections`），只拉确认范围内的
    页面生成 skill 文件夹。
 
-生成的 skill 文件夹默认直接写到 DSH 技能目录（DSH_HOME/skills，默认
-`~/.dsh/skills`），到 设置 → 技能 里启用即可，不用再手动复制。
+再把生成的文件夹放进 DSH 技能目录，在 设置 → 技能 里启用。
 
 ## 面板页面（不用对 AI 说话）
 
@@ -33,13 +34,11 @@ dsh plugin --profile desktop add github:iceloX/dsh-docs-to-skill
    （版块前的勾选框可整版块全选/取消，半选状态有标记）。
 3. 点任意页面名，右侧预览该页正文（标题、表格、代码块渲染显示），
    确认内容对不对再勾。
-4. 底部看「已选 x/y 页」，填 Skill 名和输出目录（可留空用默认），
-   点「生成 Skill」，进度显示走完到 100% 即生成完成；完成后右下角出现
-   「打开目录」（用系统文件管理器打开生成的 skill 文件夹）和「查看 SKILL」
-   （在右侧预览生成的 SKILL.md 索引）两个按钮。
+4. 底部看「已选 x/y 页」，填 Skill 名和输出目录（可留空用默认）；
+   文档需要登录时填 Cookie（只发给文档站本身，不保存），
+   点「生成 Skill」，进度条走完即生成到输出目录。
 
-输出目录留空时默认写到 DSH 技能目录（`~/.dsh/skills`），生成后在
-设置 → 技能 里启用即可。
+生成后把文件夹放进 DSH 技能目录，在 设置 → 技能 里启用。
 面板与 AI 工具走同一套三阶段逻辑，任选其一即可。
 
 ## 不装插件也能用（CLI）
@@ -56,7 +55,7 @@ node bin/cli.js https://example.com/docs/ --exclude faq,changelog --out ./skills
 ```
 
 参数：`--plan` 只打印目录树；`--exclude 版块1,版块2` 去掉整个版块；
-`--out` 输出目录（默认 `~/.dsh/skills`），`--name` skill 名，`--max` 最多爬几页，
+`--out` 输出目录，`--name` skill 名，`--max` 最多爬几页，
 `--prefix /docs/` 限定路径前缀（默认取入口地址所在目录）。
 
 内网文档示例（地址换成你自己的）：
@@ -77,8 +76,10 @@ example-docs/
 
 ## 权限与边界
 
-- 只爬你给的地址同域同前缀页面；不读凭据、不执行外部命令、不上传数据。
-- 写文件只写到你指定的输出目录；未指定时写到 DSH 技能目录（DSH_HOME/skills，默认 `~/.dsh/skills`）。
+- 只爬你给的地址同域同前缀页面；不执行外部命令、不上传数据。
+- Cookie 只在你主动填写时作为请求头发送给文档站，不写入生成文件、不保存。
+  CLI 用环境变量传：`DSH_DOCS_COOKIE='session=...' node bin/cli.js <地址> --plan`。
+- 写文件只写到你指定的输出目录。
 - 请只爬你有权抓取的文档站，并控制 `--max` 页数。
 
 ## 来源
@@ -103,45 +104,9 @@ DSH 工具，改为「一个 skill + references 分页」结构。未使用原�
 
 ## 0.4.1
 
-- 默认输出目录改为 DSH 技能目录（DSH_HOME/skills，默认 `~/.dsh/skills`），
-  工具、面板、CLI 一致；面板输入框 placeholder 同步更新
-- 修复面板预览在亮色主题下代码块/行内 code 显示为黑底的问题
-- `ensureStyle()` 支持热更新：样式表已存在时也会更新为最新内容
-
-## 0.4.2
-
-- 生成完成后进度条按 `finished` 显示 100%，不再因跳过/重复页停在中间
-- 生成完成后右下角按钮变为「查看 SKILL」，点击在预览区查看生成的 SKILL.md
-- 新增 `/api/docs-to-skill/skill-md` 接口读取已完成任务的 SKILL.md
-
-## 0.4.3
-
-- 生成完成后新增「打开目录」按钮，用系统文件管理器打开生成的 skill 文件夹
-- 新增 `POST /api/docs-to-skill/open-dir` 接口（Windows 资源管理器 / macOS open / Linux xdg-open）
-
-## 0.4.4
-
-- 面板状态持久化到 `sessionStorage`：切到其他页面再回来，地址、目录树、勾选、
-  预览、Skill 名/输出目录、上次生成结果都保留，不再回到空白输入页
-- 正在生成中离开页面的任务不会被恢复（轮询无法续接），但 host 端仍会完成写文件
-
-## 0.4.5
-
-- 支持需要登录的文档站：面板底部新增「Cookie」输入框（password 型，不明文显示），
-  工具参数 `headers`，CLI `--header`。支持直接粘贴 Cookie 值，或每行一个 `Header: value`
-  （如 `Authorization: Bearer ...`）。取 Cookie 方法：浏览器登录后 F12 → Network →
-  任意请求 → 复制 Cookie 值
-- 登录墙识别：很多站未登录时返回 200 但正文只有一句 JS 跳转到登录页，现在会明确报
-  `login required`，而不是抓出一堆空页；401/403 也会标注 needs login
-- 404 等非 HTML 响应不再误判为正常页面
-
-## 0.4.6
-
-- 登录引导：检测到登录墙时不再报错，改为弹出引导卡片——「在浏览器中打开登录页」
-  （自动解析登录页地址并用系统浏览器打开）→ 复制 Cookie → 「测试并继续」
-- 「测试并继续」用填好的 Cookie 先探测一次目标页：可访问就直接生成目录树，否则提示
-  Cookie 未生效/已过期（含具体错误）
-- 登录检测增强：除 JS 跳转外，整页为登录表单（含 `type=password`）也识别；
-  401/403 标注为登录问题；`planDocs` 对 seed 命中登录墙返回结构化 `LOGIN_REQUIRED`
-  和 `loginUrl`
-- 新增 `POST /api/docs-to-skill/test-login`、`POST /api/docs-to-skill/open-login` 接口
+- 修 amWiki/SPA 手册目录树：`index.html#file=章节` 路由展开为真实 `.md`
+  文件，壳页面不再重复算页；壳里没有章节链接时自动读
+  `library/$navigation.md` 找目录
+- `.md` 章节直接抓原文，标题取链接文字或首个 `#` 标题，同名标题带路径区分
+- 目录树按 `.md` 文件路径层级分组
+- Cookie 输入真正贯通 plan / preview / generate 三条抓取路径
